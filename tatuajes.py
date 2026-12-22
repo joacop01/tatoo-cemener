@@ -43,8 +43,8 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog,
 # CONFIGURACIÓN
 # ==========================================================================
 APP_NOMBRE = "Tatoo CEMENER"
-APP_VERSION = "2.2.3"
-APP_ID = "cemener.tatoo.2.2.3"          # necesario para el icono en la barra de tareas
+APP_VERSION = "2.2.4"
+APP_ID = "cemener.tatoo.2.2.4"          # necesario para el icono en la barra de tareas
 
 ARCHIVO_LOGO = "logo_cemener.png"
 ARCHIVO_ICONO = "logo_cemener.ico"
@@ -70,7 +70,7 @@ ARCHIVO_OCULTOS = os.path.join(os.path.expanduser("~"), ".tatoo_cemener_ocultos.
 ARCHIVO_NOMBRES = os.path.join(os.path.expanduser("~"), ".tatoo_cemener_nombres.json")
 
 # Solo se listan las imágenes cuyo archivo empieza con esto (reconstrucción 3D).
-# Si una carpeta no tiene ninguna, se muestran todas.
+# Si una carpeta no tiene ninguna (solo CT, MR, etc.), no se muestra nada.
 PREFIJO_RECONSTRUCCION = "SC"
 
 # Colores de tatuaje, en orden clínico
@@ -383,12 +383,15 @@ class Lienzo(QWidget):
     estado_cambiado = pyqtSignal()
     cursor_movido = pyqtSignal(object)   # QPoint en coordenadas de imagen, o None
 
+    MENSAJE_INICIAL = "Sin estudio cargado\n\nCtrl+F para buscar un paciente"
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMouseTracking(True)
         self.setMinimumSize(560, 520)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
 
+        self.mensaje_vacio = self.MENSAJE_INICIAL
         self.pix_original = None          # QPixmap sin marcas
         self.vista = QRect()              # recorte activo, en coords de imagen
         self.marcas = []                  # dicts: x, y, color, tamano, ancho
@@ -418,7 +421,8 @@ class Lienzo(QWidget):
         self.update()
         self.estado_cambiado.emit()
 
-    def limpiar(self):
+    def limpiar(self, mensaje: str = ""):
+        self.mensaje_vacio = mensaje or self.MENSAJE_INICIAL
         self.pix_original = None
         self.vista = QRect()
         self.marcas = []
@@ -493,7 +497,7 @@ class Lienzo(QWidget):
             p.setFont(fuente)
             p.setPen(QColor(PAL["texto_ten"]))
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
-                       "Sin estudio cargado\n\nCtrl+F para buscar un paciente")
+                       self.mensaje_vacio)
             return
 
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
@@ -1588,34 +1592,39 @@ class TatooApp(QMainWindow):
                 archivos = sorted(e.name for e in entradas
                                   if e.is_file() and not e.name.startswith("."))
         except OSError as e:
-            self.lienzo.limpiar()
+            self._paciente_sin_imagen(item, "No se pudo leer la carpeta")
             self._estado(f"No se pudo leer la carpeta: {e}")
             return
 
+        # Solo la reconstrucción 3D (archivos SC…). Las CT, MR y demás no se
+        # muestran nunca, aunque sean lo único que hay.
+        archivos = [a for a in archivos if es_reconstruccion(a)]
         if not archivos:
-            self.lienzo.limpiar()
-            self.lbl_imagenes.setText("Imagen")
-            self._estado("Esa carpeta no tiene archivos.")
+            self._paciente_sin_imagen(
+                item, f"Sin reconstrucción 3D (archivos {PREFIJO_RECONSTRUCCION})")
             return
-
-        # Solo la reconstrucción 3D (archivos SC…). Si no hay, se muestran todos.
-        reconstruccion = [a for a in archivos if es_reconstruccion(a)]
-        if reconstruccion:
-            archivos = reconstruccion
-            self.lbl_imagenes.setText(f"Reconstrucción 3D ({len(archivos)})")
-        else:
-            self.lbl_imagenes.setText(
-                f"Imagen ({len(archivos)}) · sin archivos {PREFIJO_RECONSTRUCCION}")
+        self.lbl_imagenes.setText(f"Reconstrucción 3D ({len(archivos)})")
 
         self.lst_archivos.blockSignals(True)
         self.lst_archivos.addItems(archivos)
         # Con varias SC, las primeras suelen ser capturas de pantalla y la que
-        # se necesita es casi siempre la última. Sin SC, se abre la primera.
-        self.lst_archivos.setCurrentRow(len(archivos) - 1 if reconstruccion else 0)
+        # se necesita es casi siempre la última.
+        self.lst_archivos.setCurrentRow(len(archivos) - 1)
         self.lst_archivos.blockSignals(False)
         self._ajustar_alto_archivos()
         self.lst_archivos.scrollToItem(self.lst_archivos.currentItem())
         self.cargar_dicom()
+
+    def _paciente_sin_imagen(self, item, motivo: str):
+        """Deja la pantalla vacía, con el paciente elegido en el encabezado
+        para que no quede el nombre del anterior."""
+        self.datos_estudio = ""
+        self.lienzo.limpiar(f"{motivo}\n\nEste paciente no tiene una imagen para marcar")
+        self.lbl_imagenes.setText("Reconstrucción 3D (0)")
+        self.lbl_paciente.setText(item.text())
+        self.lbl_datos.setText(motivo)
+        self._refrescar_controles()
+        self._estado(motivo)
 
     def _cambiar_imagen(self, actual, anterior):
         if anterior is not None and not self._confirmar_descartar():
