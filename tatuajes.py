@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import unicodedata
 from collections import OrderedDict
 
 import numpy as np
@@ -32,7 +33,7 @@ from PyQt6.QtGui import (QColor, QFont, QIcon, QImage, QKeySequence, QPainter,
                          QPainterPath, QPen, QPixmap, QPolygonF, QRegion,
                          QShortcut)
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog, QFrame,
-                             QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+                             QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
                              QListWidget, QListWidgetItem, QMainWindow,
                              QMessageBox, QPushButton, QRadioButton,
                              QScrollArea, QSpinBox, QSplashScreen, QToolButton,
@@ -42,8 +43,8 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog,
 # CONFIGURACIÓN
 # ==========================================================================
 APP_NOMBRE = "Tatoo CEMENER"
-APP_VERSION = "2.2.1"
-APP_ID = "cemener.tatoo.2.2.1"          # necesario para el icono en la barra de tareas
+APP_VERSION = "2.2.2"
+APP_ID = "cemener.tatoo.2.2.2"          # necesario para el icono en la barra de tareas
 
 ARCHIVO_LOGO = "logo_cemener.png"
 ARCHIVO_ICONO = "logo_cemener.ico"
@@ -183,6 +184,33 @@ def nombre_paciente(ds) -> str:
     if len(partes) >= 2:
         return f"{partes[0]}, {partes[1]}"
     return partes[0] if partes else "Paciente sin nombre"
+
+
+def _es_carpeta_del_dni(carpeta: str, dni: str) -> bool:
+    """True si el nombre de carpeta empieza con ese DNI completo.
+    Los puntos de miles no cuentan: '30.123.456' es igual a '30123456'."""
+    numero = dni.replace(".", "").strip()
+    if numero.isdigit():
+        inicio = re.match(r"\s*(\d[\d.]*)(?!\w)", carpeta)
+        return bool(inicio) and inicio.group(1).replace(".", "") == numero
+    # identificadores que no son un número: 'ID' o 'ID - NOMBRE'
+    a, b = carpeta.strip().casefold(), dni.strip().casefold()
+    return bool(b) and (a == b or a.startswith(b + " -"))
+
+
+def _clave_nombre(carpeta: str) -> str:
+    """Nombre de carpeta sin acentos, mayúsculas, puntuación ni espacios de
+    más, para reconocer el mismo nombre escrito con diferencias menores."""
+    texto = unicodedata.normalize("NFKD", carpeta.replace(".", ""))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return " ".join(re.findall(r"\w+", texto.casefold()))
+
+
+def carpetas_del_dni(base: str, dni: str) -> list:
+    """Carpetas de salida que ya existen para ese DNI. Puede lanzar OSError."""
+    with os.scandir(base) as entradas:
+        return sorted(e.name for e in entradas
+                      if _es_carpeta_del_dni(e.name, dni) and e.is_dir())
 
 
 def leer_dicom(ruta: str):
@@ -1691,6 +1719,16 @@ class TatooApp(QMainWindow):
         if not carpeta_paciente:
             return False
         dni_carpeta = self._carpeta_actual
+        try:
+            carpeta_paciente = self._resolver_carpeta_paciente(
+                base, dni_carpeta, carpeta_paciente)
+        except OSError as e:
+            QMessageBox.warning(self, "No se pudo revisar la carpeta de salida",
+                                f"{base}\n\n{e}")
+            return False
+        if not carpeta_paciente:
+            self._estado("Exportación cancelada: no se guardó nada.")
+            return False
         carpeta = os.path.join(base, carpeta_paciente)
         try:
             os.makedirs(carpeta, exist_ok=True)
@@ -1719,6 +1757,40 @@ class TatooApp(QMainWindow):
         QMessageBox.warning(self, "No se pudo guardar",
                             f"Revisá permisos de escritura en:\n{carpeta}")
         return False
+
+    def _resolver_carpeta_paciente(self, base: str, dni: str, propuesta: str):
+        """Carpeta donde guardar, sin duplicar pacientes: si el DNI ya tiene
+        una se usa esa. Si el nombre no coincide se pregunta, porque también
+        puede ser un DNI mal cargado. None = el usuario canceló."""
+        existentes = carpetas_del_dni(base, dni)
+        if not existentes:
+            return propuesta
+        for nombre in existentes:
+            if os.path.normcase(nombre) == os.path.normcase(propuesta):
+                return nombre
+        iguales = [n for n in existentes
+                   if _clave_nombre(n) == _clave_nombre(propuesta)]
+        if len(iguales) == 1:
+            return iguales[0]
+
+        if len(existentes) == 1:
+            respuesta = QMessageBox.question(
+                self, "El DNI ya tiene una carpeta",
+                f"Ya existe una carpeta con este DNI, pero con otro nombre:\n\n"
+                f"Existente:  {existentes[0]}\n"
+                f"Este estudio:  {propuesta}\n\n"
+                "¿Es el mismo paciente? Si respondés que sí, se guarda en la "
+                "carpeta existente. Si respondés que no, no se guarda nada.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            return existentes[0] if respuesta == QMessageBox.StandardButton.Yes else None
+
+        elegida, ok = QInputDialog.getItem(
+            self, "El DNI tiene varias carpetas",
+            f"Este estudio:  {propuesta}\n\n"
+            "Elegí en cuál de las carpetas existentes guardar:",
+            existentes, 0, False)
+        return elegida if ok else None
 
     def _borrar_carpeta_paciente(self, carpeta: str, exportado: str):
         """Borra la carpeta DICOM del paciente (solo si está directamente
