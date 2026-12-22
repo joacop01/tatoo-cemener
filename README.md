@@ -31,7 +31,7 @@ La primera vez, Windows puede mostrar el aviso "Windows protegió su PC" porque 
 <img src="docs/capturas/busqueda.png" alt="Búsqueda de pacientes" width="300" align="right">
 
 1. **Paciente:** `Ctrl+F` y escribí el apellido o el DNI. La lista muestra el nombre del paciente y su DNI, ordenada por última modificación (los más recientes primero).
-2. **Imagen:** se abre sola la reconstrucción 3D (archivos que empiezan con `SC`). Si el paciente no tiene, se muestran todas sus imágenes.
+2. **Imagen:** se abre sola la reconstrucción 3D (archivos que empiezan con `SC`). Si hay más de una, se abre la última de la lista, porque las anteriores suelen ser capturas de pantalla; las demás se eligen con un clic. Si el paciente no tiene, se muestran todas sus imágenes.
 3. **Recortar** (opcional): `R` y arrastrá sobre la zona de interés. "Ver completa" vuelve a la imagen entera.
 4. **Colocar tatuajes:** elegí el color en la sección *Tatuajes*, apretá `T` y hacé clic en cada punto. `Ctrl+Z` deshace la última marca.
 5. **Exportar:** `Ctrl+E` o el botón *Exportar imagen…*. La imagen se guarda como `Tatuaje.jpg` en la carpeta de imágenes de pacientes del servicio, dentro de una carpeta por paciente con el formato **`DNI - APELLIDO, NOMBRE`**. Antes de crearla se busca el DNI entre las carpetas existentes: si el paciente ya tiene una, se usa esa. Si el DNI coincide pero el nombre es distinto, el programa pregunta antes de guardar.

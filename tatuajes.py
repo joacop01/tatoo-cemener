@@ -43,8 +43,8 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QFileDialog,
 # CONFIGURACIÓN
 # ==========================================================================
 APP_NOMBRE = "Tatoo CEMENER"
-APP_VERSION = "2.2.2"
-APP_ID = "cemener.tatoo.2.2.2"          # necesario para el icono en la barra de tareas
+APP_VERSION = "2.2.3"
+APP_ID = "cemener.tatoo.2.2.3"          # necesario para el icono en la barra de tareas
 
 ARCHIVO_LOGO = "logo_cemener.png"
 ARCHIVO_ICONO = "logo_cemener.ico"
@@ -1609,9 +1609,12 @@ class TatooApp(QMainWindow):
 
         self.lst_archivos.blockSignals(True)
         self.lst_archivos.addItems(archivos)
-        self.lst_archivos.setCurrentRow(0)
+        # Con varias SC, las primeras suelen ser capturas de pantalla y la que
+        # se necesita es casi siempre la última. Sin SC, se abre la primera.
+        self.lst_archivos.setCurrentRow(len(archivos) - 1 if reconstruccion else 0)
         self.lst_archivos.blockSignals(False)
         self._ajustar_alto_archivos()
+        self.lst_archivos.scrollToItem(self.lst_archivos.currentItem())
         self.cargar_dicom()
 
     def _cambiar_imagen(self, actual, anterior):
@@ -1676,9 +1679,12 @@ class TatooApp(QMainWindow):
             self._cache_img.popitem(last=False)
 
     def _precargar_siguiente(self):
-        """Mientras el usuario marca, va leyendo la imagen que sigue en la lista."""
+        """Mientras el usuario marca, va leyendo la imagen que sigue en la lista
+        (o la anterior, si está en la última)."""
         indice = self.lst_archivos.currentRow() + 1
-        if indice >= self.lst_archivos.count() or not self.paciente_dir:
+        if indice >= self.lst_archivos.count():
+            indice -= 2
+        if indice < 0 or not self.paciente_dir:
             return
         ruta = os.path.join(self.paciente_dir, self.lst_archivos.item(indice).text())
         if ruta in self._cache_img or ruta in self._precargando:
